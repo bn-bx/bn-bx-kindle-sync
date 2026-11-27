@@ -1,0 +1,979 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kindle Sync</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='2' width='20' height='28' rx='4' fill='%231f6b5a'/%3E%3Cpath d='M11 9h10M11 13h10M11 17h6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f2efe7; --surface: #fffdf9; --surface-2: #f8f5ee; --sunken: #efebe2;
+  --ink: #1e1c19; --ink-2: #4b463f; --muted: #8a8378; --line: #e8e2d6; --line-2: #dcd5c6;
+  --accent: #1f6b5a; --accent-hover: #195a4b; --accent-ink: #fff; --accent-soft: #e2efe9; --accent-line: #b6d5c9;
+  --danger: #b5443a; --danger-soft: #f8e5e2; --warn: #b7791f;
+  --ok: #2f9a6a; --bad: #c4493e; --idle: #b3ab9d;
+  --shadow-sm: 0 1px 2px rgba(50, 38, 15, .05);
+  --shadow: 0 1px 2px rgba(50, 38, 15, .05), 0 10px 30px -14px rgba(50, 38, 15, .16);
+  --shadow-lg: 0 2px 6px rgba(50, 38, 15, .08), 0 24px 60px -20px rgba(50, 38, 15, .35);
+  --x-epub: #2f7d5f; --x-pdf: #c0453a; --x-comic: #7a55b5; --x-kindle: #c27a1a; --x-text: #52687f; --x-other: #8a8378;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, "Bitstream Charter", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111110; --surface: #1a1917; --surface-2: #201f1c; --sunken: #151413;
+    --ink: #eeeae2; --ink-2: #c7c1b5; --muted: #8f897e; --line: #2a2825; --line-2: #36332e;
+    --accent: #6cc4a6; --accent-hover: #82d1b6; --accent-ink: #0c1a15; --accent-soft: #1a2c26; --accent-line: #2c4b40;
+    --danger: #e57b70; --danger-soft: #3a201d; --warn: #e3a54d;
+    --ok: #5fcb95; --bad: #e57b70; --idle: #5d5850;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px -14px rgba(0, 0, 0, .6);
+    --shadow-lg: 0 2px 6px rgba(0, 0, 0, .4), 0 24px 60px -20px rgba(0, 0, 0, .8);
+    --x-epub: #6cc4a6; --x-pdf: #ef8a7f; --x-comic: #b49be6; --x-kindle: #e7ad5a; --x-text: #9db2c8; --x-other: #8f897e;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+input { font: inherit; color: inherit; }
+::selection { background: var(--accent-soft); }
+
+/* ---------- buttons ---------- */
+.btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 9px;
+  border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; font-weight: 550;
+  box-shadow: var(--shadow-sm); transition: background .12s, border-color .12s, transform .06s; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn:active { transform: translateY(.5px); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn:disabled { opacity: .45; cursor: default; transform: none; }
+.icon-btn { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 9px;
+  border: 1px solid transparent; background: none; color: var(--muted); transition: background .12s, color .12s; flex: none; }
+.icon-btn:hover { background: var(--sunken); color: var(--ink); }
+.icon-btn.bordered { height: 34px; width: 34px; border-color: var(--line); background: var(--surface); color: var(--ink-2); }
+.icon-btn.bordered:hover { background: var(--surface-2); border-color: var(--line-2); }
+.spin svg, svg.spin { animation: spin .8s linear infinite; }
+.spin { display: inline-grid; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- header ---------- */
+.top { display: flex; align-items: stretch; gap: 14px 16px; flex-wrap: wrap; padding: 20px 28px 4px;
+  max-width: 1480px; width: 100%; margin: 0 auto; }
+.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+.brand-mark { width: 40px; height: 40px; border-radius: 12px; background: var(--accent); color: var(--accent-ink);
+  display: grid; place-items: center; box-shadow: var(--shadow); }
+.brand-mark svg { width: 21px; height: 21px; stroke-width: 1.8; }
+.brand h1 { font: 600 22px/1.1 var(--serif); margin: 0; letter-spacing: -.01em; }
+.brand p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.device { display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 16px; }
+.status { display: flex; align-items: center; gap: 11px; min-width: 150px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); position: relative; flex: none; }
+.device[data-state=ok] .dot { background: var(--ok); }
+.device[data-state=ok] .dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid var(--ok); opacity: 0; animation: ping 2.6s ease-out infinite; }
+.device[data-state=bad] .dot { background: var(--bad); }
+.device[data-state=busy] .dot { background: var(--warn); animation: blink 1s ease-in-out infinite; }
+@keyframes ping { 0% { transform: scale(.6); opacity: .6; } 80%, 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes blink { 50% { opacity: .35; } }
+.st-label { font-weight: 600; font-size: 13px; }
+.st-sub { font-size: 11.5px; color: var(--muted); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hostform { display: flex; align-items: center; gap: 6px; padding-left: 14px; border-left: 1px solid var(--line); }
+.field { display: flex; align-items: center; height: 34px; border: 1px solid var(--line-2); border-radius: 9px;
+  background: var(--sunken); padding: 0 10px; gap: 2px; transition: border-color .12s, box-shadow .12s; }
+.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--surface); }
+.field input { border: 0; outline: 0; background: none; font-family: var(--mono); font-size: 12.5px; padding: 0; min-width: 0; }
+#host { width: 112px; } #port { width: 38px; color: var(--muted); }
+.field .colon { color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
+.hostform .btn { height: 34px; }
+
+.storage { width: 250px; padding: 8px 16px; display: flex; flex-direction: column; justify-content: center; }
+.storage .row1 { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--muted); }
+.storage .row1 b { font-size: 14px; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.storage .row2 { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted);
+  font-variant-numeric: tabular-nums; margin-top: 5px; }
+.meter { height: 6px; border-radius: 99px; background: var(--sunken); overflow: hidden; margin-top: 6px;
+  box-shadow: inset 0 0 0 1px var(--line); }
+.meter > i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent);
+  transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.meter.warn > i { background: var(--warn); } .meter.crit > i { background: var(--danger); }
+
+/* ---------- panes ---------- */
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+  padding: 16px 28px 24px; max-width: 1480px; width: 100%; margin: 0 auto; }
+.pane { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; min-height: 0; position: relative; overflow: hidden; }
+.pane-head { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+.pane-title { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.pane-icon { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  background: var(--sunken); color: var(--ink-2); flex: none; }
+.pane-icon svg { width: 18px; height: 18px; }
+.pane-title h2 { margin: 0; font: 600 18px/1.2 var(--serif); white-space: nowrap; }
+.count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pane-title .spacer { flex: 1; }
+.tools { display: flex; align-items: center; gap: 4px; }
+
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2);
+  cursor: pointer; user-select: none; margin-right: 6px; white-space: nowrap; }
+.switch input { position: absolute; opacity: 0; pointer-events: none; }
+.switch .track-s { width: 30px; height: 18px; border-radius: 99px; background: var(--line-2); position: relative; transition: background .15s; flex: none; }
+.switch .track-s::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.switch input:checked + .track-s { background: var(--accent); }
+.switch input:checked + .track-s::after { transform: translateX(12px); }
+.switch input:focus-visible + .track-s { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.navrow { display: flex; gap: 6px; align-items: center; }
+.crumbs { flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; border: 1px solid var(--line);
+  background: var(--sunken); border-radius: 10px; padding: 0 3px 0 5px; cursor: text; transition: border-color .12s, box-shadow .12s; }
+.crumbs:hover { border-color: var(--line-2); }
+.crumbs.editing { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--surface); }
+.crumbs .track { flex: 1; min-width: 0; display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; height: 100%; }
+.crumbs .track::-webkit-scrollbar { display: none; }
+.seg { border: 0; background: none; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; color: var(--muted);
+  white-space: nowrap; font-family: var(--mono); }
+.seg:hover { background: var(--surface); color: var(--ink); }
+.seg.cur { color: var(--ink); font-weight: 600; }
+.sep { color: var(--line-2); display: grid; place-items: center; }
+.sep svg { width: 12px; height: 12px; }
+.crumbs input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-family: var(--mono); font-size: 12.5px; padding: 0 5px; }
+.crumbs .edit { width: 26px; height: 26px; border-radius: 7px; border: 0; background: none; color: var(--muted);
+  display: grid; place-items: center; opacity: 0; transition: opacity .12s; flex: none; }
+.crumbs:hover .edit { opacity: 1; }
+.crumbs .edit:hover { background: var(--surface); color: var(--ink); }
+.crumbs.editing .edit { display: none; }
+.search { display: flex; align-items: center; gap: 6px; height: 34px; width: 140px; border: 1px solid var(--line);
+  background: var(--sunken); border-radius: 10px; padding: 0 10px; color: var(--muted); transition: width .2s, border-color .12s, box-shadow .12s; flex: none; }
+.search:focus-within { width: 190px; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--surface); }
+.search input { border: 0; outline: 0; background: none; width: 100%; font-size: 12.5px; color: var(--ink); }
+
+/* ---------- list ---------- */
+.lhead, .row { display: grid; align-items: center; gap: 10px; }
+.local .lhead, .local .row { grid-template-columns: 18px 34px minmax(0, 1fr) 72px 84px; }
+.remote .lhead, .remote .row { grid-template-columns: 34px minmax(0, 1fr) 72px 84px 28px; }
+.lhead { height: 32px; padding: 0 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface-2);
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 650; }
+.lhead button:not(.ck) { border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; letter-spacing: inherit;
+  text-transform: inherit; display: inline-flex; align-items: center; gap: 4px; }
+.lhead button:not(.ck):hover { color: var(--ink); }
+.lhead button.r { justify-content: flex-end; }
+.lhead .arr { opacity: 0; font-size: 8px; }
+.lhead button.sorted { color: var(--ink); }
+.lhead button.sorted .arr { opacity: 1; }
+.files { list-style: none; margin: 0; padding: 6px 0 90px; overflow-y: auto; flex: 1; min-height: 0; }
+.row { height: 40px; margin: 0 8px; padding: 0 8px; border-radius: 10px; position: relative; cursor: pointer; }
+.row:hover { background: var(--surface-2); }
+.remote .row.file { cursor: default; }
+.row.sel { background: var(--accent-soft); }
+.row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+.row.dir .nm { font-weight: 560; }
+.row .sz, .row .dt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.ic { display: grid; place-items: center; }
+.ic.fold { color: var(--accent); }
+.ic.fold svg { width: 20px; height: 20px; fill: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ext { --c: var(--x-other); width: 34px; padding: 3px 0; border-radius: 5px; text-align: center; font: 700 9px/1.2 var(--sans);
+  letter-spacing: .05em; text-transform: uppercase; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent); flex: none; }
+.x-epub { --c: var(--x-epub); } .x-pdf { --c: var(--x-pdf); } .x-comic { --c: var(--x-comic); }
+.x-kindle { --c: var(--x-kindle); } .x-text { --c: var(--x-text); }
+.ck { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--line-2); background: var(--surface);
+  display: grid; place-items: center; color: transparent; transition: background .1s, border-color .1s; padding: 0; }
+.ck svg { width: 12px; height: 12px; stroke-width: 2.6; grid-area: 1 / 1; }
+.row:hover .ck, .lhead .ck:hover { border-color: var(--muted); }
+.row.sel .ck, .ck.on { background: var(--accent); border-color: var(--accent) !important; color: var(--accent-ink); }
+.ck.some { background: var(--accent); border-color: var(--accent); }
+.ck.some::after { content: ""; grid-area: 1 / 1; width: 8px; height: 2px; border-radius: 1px; background: var(--accent-ink); }
+.ck.some svg { visibility: hidden; }
+.rowbtn { width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--muted);
+  display: grid; place-items: center; opacity: 0; transition: opacity .1s, background .1s, color .1s; }
+.row:hover .rowbtn, .rowbtn:focus-visible { opacity: 1; }
+.rowbtn:hover { background: var(--danger-soft); color: var(--danger); }
+
+.skel { height: 40px; margin: 0 16px; display: flex; align-items: center; gap: 12px; }
+.skel i { display: block; height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--sunken), var(--line), var(--sunken));
+  background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+.empty { padding: 56px 24px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.em-ic { width: 54px; height: 54px; border-radius: 16px; background: var(--sunken); display: grid; place-items: center; color: var(--muted); margin-bottom: 8px; }
+.em-ic svg { width: 24px; height: 24px; }
+.empty b { color: var(--ink); font-size: 14.5px; font-weight: 600; }
+.empty span { font-size: 13px; max-width: 320px; line-height: 1.5; }
+.empty span b { font-size: inherit; }
+
+.offline { padding: 44px 28px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.offline .em-ic { width: 66px; height: 66px; border-radius: 20px; color: var(--ink-2); margin-bottom: 16px; }
+.offline .em-ic svg { width: 30px; height: 30px; stroke-width: 1.4; }
+.offline h3 { margin: 0 0 4px; font: 600 19px var(--serif); }
+.offline > p { margin: 0 0 22px; color: var(--muted); font-size: 13px; max-width: 360px; }
+.offline ol { text-align: left; margin: 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 12px; max-width: 390px; }
+.offline li { counter-increment: s; display: flex; gap: 12px; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.offline li::before { content: counter(s); flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft);
+  color: var(--accent); font-weight: 700; font-size: 11.5px; display: grid; place-items: center; }
+.offline .err { margin-top: 22px; font-family: var(--mono); font-size: 11.5px; color: var(--danger); background: var(--danger-soft);
+  padding: 7px 11px; border-radius: 8px; max-width: 100%; overflow-wrap: anywhere; }
+.offline .connecting { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13.5px; }
+
+/* selection bar */
+.selbar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px;
+  padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--ink); color: var(--bg); box-shadow: var(--shadow-lg);
+  transform: translateY(calc(100% + 24px)); transition: transform .24s cubic-bezier(.2, .8, .2, 1); }
+.selbar.show { transform: none; }
+.selbar .info { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selbar .info b { font-weight: 650; }
+.selbar .ghost { background: none; border: 0; color: inherit; opacity: .7; font-size: 13px; padding: 0 10px; height: 34px; border-radius: 8px; }
+.selbar .ghost:hover { opacity: 1; background: rgba(127, 127, 127, .2); }
+.selbar .btn.primary { box-shadow: none; height: 34px; }
+.selbar .dest { font-family: var(--mono); font-size: 12px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+
+/* drop strip + overlay */
+.dropstrip { margin: 4px 12px 12px; border: 1.5px dashed var(--line-2); border-radius: 12px; padding: 11px 14px;
+  display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; cursor: pointer; transition: border-color .12s, color .12s, background .12s; }
+.dropstrip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.dropstrip > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dropstrip b { color: var(--ink-2); font-family: var(--mono); font-size: 12px; font-weight: 600; }
+.remote .files { padding-bottom: 8px; }
+.pane.offline-pane .dropstrip, .pane.offline-pane .lhead, .pane.offline-pane .navrow { display: none; }
+.overlay { position: absolute; inset: 8px; border-radius: 14px; border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 90%, transparent); backdrop-filter: blur(2px);
+  display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  color: var(--accent); pointer-events: none; z-index: 5; }
+.overlay .ov-ic { width: 62px; height: 62px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; box-shadow: var(--shadow); }
+.overlay .ov-ic svg { width: 26px; height: 26px; }
+.overlay b { font: 600 19px var(--serif); color: var(--ink); }
+.overlay span { font-family: var(--mono); font-size: 12px; }
+.pane.dragging .overlay { display: flex; }
+
+/* ---------- transfers tray ---------- */
+.tray { position: fixed; right: 20px; bottom: 20px; width: 360px; max-width: calc(100vw - 32px); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-lg); overflow: hidden; z-index: 20;
+  animation: rise .25s cubic-bezier(.2, .8, .2, 1); }
+@keyframes rise { from { transform: translateY(16px); opacity: 0; } }
+.tray header { display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 14px; border-bottom: 1px solid var(--line); }
+.tray header .t { flex: 1; min-width: 0; }
+.tray header b { display: block; font-size: 13.5px; font-weight: 650; }
+.tray header .t span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tray .list { max-height: 320px; overflow-y: auto; padding: 6px; }
+.tray.collapsed .list { display: none; }
+.tray.collapsed header { border-bottom: 0; }
+#trayToggle svg { transition: transform .2s; }
+.tray.collapsed #trayToggle svg { transform: rotate(180deg); }
+.job { display: flex; gap: 12px; align-items: center; padding: 8px; border-radius: 10px; }
+.job .jb { flex: 1; min-width: 0; }
+.job .jn { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .jm { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.job .jm .js { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .jm .jd { font-family: var(--mono); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.job .meter { height: 4px; margin-top: 6px; }
+.job[data-state=done] .meter > i { background: var(--ok); }
+.job[data-state=error] .meter > i { background: var(--danger); width: 100% !important; }
+.job[data-state=error] .js { color: var(--danger); white-space: normal; }
+.job[data-state=queued] { opacity: .6; }
+.job.indet .meter > i { width: 35% !important; animation: indet 1.1s ease-in-out infinite; }
+@keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.jst { width: 20px; display: grid; place-items: center; flex: none; }
+.job[data-state=done] .jst { color: var(--ok); }
+.job[data-state=error] .jst { color: var(--danger); }
+
+/* ---------- dialog + toasts ---------- */
+dialog { border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(420px, calc(100vw - 32px));
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); }
+dialog::backdrop { background: rgba(20, 16, 10, .35); backdrop-filter: blur(3px); }
+dialog[open] { animation: pop .18s cubic-bezier(.2, .8, .2, 1); }
+@keyframes pop { from { transform: scale(.96); opacity: 0; } }
+dialog form { padding: 22px 22px 18px; }
+dialog h3 { margin: 0 0 6px; font: 600 20px var(--serif); }
+dialog p { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; overflow-wrap: anywhere; }
+dialog .field { margin-top: 14px; height: 40px; }
+dialog .field input { width: 100%; font-family: var(--sans); font-size: 14px; }
+dialog .actions { display: flex; flex-direction: row-reverse; gap: 8px; margin-top: 20px; }
+dialog .actions .btn { height: 36px; padding: 0 16px; }
+.toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px;
+  align-items: center; z-index: 30; pointer-events: none; width: max-content; max-width: calc(100vw - 32px); }
+.toast { display: flex; align-items: center; gap: 9px; padding: 9px 14px; border-radius: 11px; background: var(--ink); color: var(--bg);
+  font-size: 13px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; }
+.toast.in { opacity: 1; transform: none; }
+.toast.error svg { color: var(--bad); } .toast.ok svg { color: var(--ok); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1180px) {
+  .top { padding: 16px 16px 4px; }
+  main { grid-template-columns: 1fr; padding: 12px 16px 20px; }
+  .pane { min-height: 72vh; }
+  .brand { width: 100%; }
+}
+@media (max-width: 680px) {
+  .device { flex-wrap: wrap; width: 100%; }
+  .hostform { border-left: 0; padding-left: 0; width: 100%; }
+  .hostform .field { flex: 1; } #host { flex: 1; width: auto; }
+  .storage { width: 100%; }
+  .local .lhead, .local .row { grid-template-columns: 18px 34px minmax(0, 1fr) 64px; }
+  .remote .lhead, .remote .row { grid-template-columns: 34px minmax(0, 1fr) 64px 28px; }
+  .dt, .lhead [data-k=mtime] { display: none !important; }
+  .search { width: 100px; } .search:focus-within { width: 140px; }
+  .rowbtn { opacity: 1; }
+  .switch { font-size: 0; gap: 0; }
+  .count { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <div class="brand-mark" data-i="logo"></div>
+    <div><h1>Kindle Sync</h1><p>Send books to KOReader over Wi-Fi</p></div>
+  </div>
+  <div class="device card" id="device" data-state="idle">
+    <div class="status">
+      <span class="dot"></span>
+      <div><div class="st-label" id="stLabel">Starting…</div><div class="st-sub" id="stSub">&nbsp;</div></div>
+    </div>
+    <form class="hostform" id="connForm">
+      <label class="field" title="Kindle IP address and SSH port">
+        <input id="host" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
+        <span class="colon">:</span><input id="port" inputmode="numeric" value="2222">
+      </label>
+      <button class="btn primary" id="connBtn" type="submit">Connect</button>
+    </form>
+  </div>
+  <div class="storage card" id="storage" hidden>
+    <div class="row1"><span>Kindle storage</span><b id="spFree">—</b></div>
+    <div class="meter" id="spMeter"><i></i></div>
+    <div class="row2"><span id="spUsed"></span><span id="spTotal"></span></div>
+  </div>
+</header>
+
+<main>
+  <section class="pane local" id="localPane">
+    <div class="pane-head">
+      <div class="pane-title">
+        <span class="pane-icon" data-i="laptop"></span>
+        <h2>This computer</h2><span class="count" id="localCount"></span>
+        <span class="spacer"></span>
+        <label class="switch" title="Only show ebook files"><input type="checkbox" id="booksOnly"><span class="track-s"></span>Books only</label>
+      </div>
+      <div class="navrow">
+        <button class="icon-btn bordered" id="localUp" title="Parent folder" data-i="up"></button>
+        <button class="icon-btn bordered" id="localHome" title="Home folder" data-i="home"></button>
+        <div class="crumbs" id="localCrumbs" title="Click to type a path"><div class="track"></div><input hidden spellcheck="false" autocomplete="off"><button class="edit" title="Type a path" data-i="edit"></button></div>
+        <label class="search"><span data-i="search"></span><input id="localFilter" placeholder="Filter" autocomplete="off"></label>
+      </div>
+    </div>
+    <div class="lhead">
+      <button class="ck" id="headCk" title="Select all" data-i="check"></button><span></span>
+      <button data-k="name">Name <span class="arr"></span></button>
+      <button data-k="size" class="r">Size <span class="arr"></span></button>
+      <button data-k="mtime" class="r">Modified <span class="arr"></span></button>
+    </div>
+    <ul class="files" id="localList"></ul>
+    <div class="selbar" id="selbar">
+      <div class="info" id="selInfo"></div>
+      <button class="ghost" id="selClear">Clear</button>
+      <button class="btn primary" id="sendBtn">Send to <span class="dest" id="sendDest"></span><span data-i="arrow"></span></button>
+    </div>
+  </section>
+
+  <section class="pane remote" id="remotePane">
+    <div class="pane-head">
+      <div class="pane-title">
+        <span class="pane-icon" data-i="kindle"></span>
+        <h2>Kindle</h2><span class="count" id="remoteCount"></span>
+        <span class="spacer"></span>
+        <div class="tools">
+          <label class="switch" title="Show hidden files"><input type="checkbox" id="showHidden"><span class="track-s"></span>Hidden</label>
+          <button class="icon-btn" id="mkdirBtn" title="New folder" data-i="newfolder"></button>
+          <button class="icon-btn" id="refreshBtn" title="Refresh" data-i="refresh"></button>
+          <button class="btn" id="pickBtn"><span data-i="upload"></span>Upload</button>
+        </div>
+      </div>
+      <div class="navrow">
+        <button class="icon-btn bordered" id="remoteUp" title="Parent folder" data-i="up"></button>
+        <button class="icon-btn bordered" id="remoteHome" title="documents" data-i="home"></button>
+        <div class="crumbs" id="remoteCrumbs" title="Click to type a path"><div class="track"></div><input hidden spellcheck="false" autocomplete="off"><button class="edit" title="Type a path" data-i="edit"></button></div>
+        <label class="search"><span data-i="search"></span><input id="remoteFilter" placeholder="Filter" autocomplete="off"></label>
+      </div>
+    </div>
+    <div class="lhead">
+      <span></span>
+      <button data-k="name">Name <span class="arr"></span></button>
+      <button data-k="size" class="r">Size <span class="arr"></span></button>
+      <button data-k="mtime" class="r">Modified <span class="arr"></span></button>
+      <span></span>
+    </div>
+    <ul class="files" id="remoteList"></ul>
+    <div class="dropstrip" id="dropstrip"><span data-i="upload"></span><span>Drop files here or click to upload into <b id="dropDest"></b></span></div>
+    <div class="overlay"><div class="ov-ic" data-i="upload"></div><b>Drop to send</b><span id="ovDest"></span></div>
+    <input type="file" id="picker" multiple hidden>
+  </section>
+</main>
+
+<aside class="tray" id="tray" hidden>
+  <header>
+    <span class="jst" id="trayIc"></span>
+    <div class="t"><b id="trayTitle">Transfers</b><span id="traySub"></span></div>
+    <button class="icon-btn" id="trayToggle" title="Collapse" data-i="chevdown"></button>
+    <button class="icon-btn" id="trayClear" title="Clear finished" data-i="x"></button>
+  </header>
+  <div class="list" id="trayList"></div>
+</aside>
+
+<dialog id="dlg"><form method="dialog">
+  <h3 id="dlgTitle"></h3><p id="dlgBody"></p>
+  <label class="field" id="dlgField" hidden><input id="dlgInput" autocomplete="off"></label>
+  <div class="actions"><button class="btn primary" value="ok" id="dlgOk">OK</button><button class="btn" value="cancel" formnovalidate>Cancel</button></div>
+</form></dialog>
+<div class="toasts" id="toasts"></div>
+
+<script>
+// ---------- icons ----------
+const I = {
+  logo: '<svg viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5.5A1.5 1.5 0 0 1 4 16.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h4.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg>',
+  laptop: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>',
+  kindle: '<svg viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8.5 7h7M8.5 10h7M8.5 13h4.5M11 18.5h2"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.2h7.4A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>',
+  newfolder: '<svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.6l2 2.2h7.4A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5zM12 10.5v6M9 13.5h6"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+  upload: '<svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></svg>',
+  chevdown: '<svg viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+  alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>',
+};
+document.querySelectorAll('[data-i]').forEach(el => el.insertAdjacentHTML('afterbegin', I[el.dataset.i]));
+
+// ---------- helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const enc = encodeURIComponent;
+const join = (a, b) => (a.endsWith('/') ? a : a + '/') + b;
+const parent = p => p.replace(/\/[^/]+\/?$/, '') || '/';
+const base = p => p.split('/').filter(Boolean).pop() || '/';
+
+function fmtSize(b) {
+  if (b < 1024) return b + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB']; let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return (b < 100 ? b.toFixed(1) : Math.round(b)) + ' ' + u[i];
+}
+function fmtDate(t) {
+  if (!t) return '';
+  const d = new Date(t * 1000), n = new Date();
+  if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const o = { month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== n.getFullYear()) o.year = 'numeric';
+  return d.toLocaleDateString([], o);
+}
+const extOf = n => ((/\.([a-z0-9]{1,5})$/i.exec(n) || [])[1] || '').toLowerCase();
+const KIND = { epub: 'epub', kepub: 'epub', fb2: 'epub', pdf: 'pdf', djvu: 'pdf', xps: 'pdf', cbz: 'comic', cbr: 'comic', cbt: 'comic',
+  mobi: 'kindle', azw: 'kindle', azw3: 'kindle', kfx: 'kindle', prc: 'kindle', txt: 'text', md: 'text', html: 'text', htm: 'text', rtf: 'text', doc: 'text', docx: 'text' };
+const extBadge = name => { const e = extOf(name); return `<span class="ext x-${KIND[e] || 'other'}">${esc((e || 'file').slice(0, 4))}</span>`; };
+
+async function api(url, body, method) {
+  const opts = {};
+  if (body !== undefined) { opts.method = method || 'POST'; opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(body); }
+  else if (method) opts.method = method;
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const savePrefs = patch => api('/api/prefs', patch).catch(() => {});
+
+function toast(msg, kind = 'error') {
+  const el = h(`<div class="toast ${kind}">${kind === 'error' ? I.alert : I.check}<span>${esc(msg)}</span></div>`);
+  $('#toasts').append(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+  setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 250); }, kind === 'error' ? 5000 : 2600);
+}
+
+function dialog({ title, body = '', input = null, ok = 'OK', danger = false }) {
+  const dlg = $('#dlg');
+  $('#dlgTitle').textContent = title;
+  $('#dlgBody').innerHTML = body; $('#dlgBody').hidden = !body;
+  $('#dlgField').hidden = input === null;
+  $('#dlgOk').textContent = ok;
+  $('#dlgOk').className = 'btn ' + (danger ? 'danger' : 'primary');
+  if (input !== null) { $('#dlgInput').value = input.value || ''; $('#dlgInput').placeholder = input.placeholder || ''; }
+  dlg.returnValue = '';
+  dlg.showModal();
+  if (input !== null) $('#dlgInput').focus();
+  return new Promise(res => {
+    dlg.onclose = () => res(dlg.returnValue === 'ok' ? (input !== null ? $('#dlgInput').value.trim() : true) : null);
+  });
+}
+
+// ---------- state ----------
+const S = {
+  homes: { local: '/', remote: '/mnt/us/documents' },
+  local: { path: '', items: [], view: [], filter: '', sort: { key: 'name', dir: 1 } },
+  remote: { path: '', items: [], view: [], filter: '', sort: { key: 'name', dir: 1 }, want: '' },
+  sel: new Map(), anchor: -1,
+  online: false, connecting: true, lastError: '', host: '',
+  allFiles: false, showHidden: false,
+};
+
+function visible(side) {
+  const st = S[side];
+  let it = st.items;
+  if (side === 'remote' && !S.showHidden) it = it.filter(x => !x.name.startsWith('.'));
+  const f = st.filter.trim().toLowerCase();
+  if (f) it = it.filter(x => x.name.toLowerCase().includes(f));
+  const { key, dir } = st.sort;
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  return [...it].sort((a, b) => (b.isDir - a.isDir) ||
+    dir * (key === 'name' ? byName(a, b) : (a[key] - b[key]) || byName(a, b)));
+}
+function countLabel(side) {
+  const items = S[side].items.filter(x => side === 'local' || S.showHidden || !x.name.startsWith('.'));
+  const d = items.filter(x => x.isDir).length, f = items.length - d;
+  const parts = [];
+  if (d) parts.push(`${d} folder${d === 1 ? '' : 's'}`);
+  if (f) parts.push(`${f} ${side === 'local' && !S.allFiles ? 'book' : 'file'}${f === 1 ? '' : 's'}`);
+  return parts.join(' · ');
+}
+const emptyState = (icon, title, text) =>
+  `<li class="empty"><div class="em-ic">${I[icon]}</div><b>${esc(title)}</b><span>${text}</span></li>`;
+const skeleton = side => {
+  $(`#${side}List`).innerHTML = Array.from({ length: 7 }, (_, i) =>
+    `<li class="skel"><i style="width:30px;height:16px"></i><i style="width:${30 + (i * 17) % 45}%"></i></li>`).join('');
+};
+
+// ---------- breadcrumbs / path editing / sorting ----------
+const go = (side, p, o) => side === 'local' ? loadLocal(p, o) : loadRemote(p, o);
+function renderCrumbs(side) {
+  const box = $(`#${side}Crumbs`);
+  if (box.classList.contains('editing')) return;
+  const parts = S[side].path.split('/').filter(Boolean);
+  const root = h(`<button class="seg${parts.length ? '' : ' cur'}" title="/">/</button>`);
+  root.onclick = () => go(side, '/');
+  const segs = [root];
+  parts.forEach((part, i) => {
+    if (i) segs.push(h(`<span class="sep">${I.chev}</span>`));
+    const b = h(`<button class="seg${i === parts.length - 1 ? ' cur' : ''}">${esc(part)}</button>`);
+    const target = '/' + parts.slice(0, i + 1).join('/');
+    b.onclick = () => go(side, target);
+    segs.push(b);
+  });
+  const track = $('.track', box);
+  track.replaceChildren(...segs);
+  track.scrollLeft = track.scrollWidth;
+}
+function setupPath(side) {
+  const box = $(`#${side}Crumbs`), input = $('input', box);
+  const start = () => {
+    box.classList.add('editing'); $('.track', box).hidden = true; input.hidden = false;
+    input.value = S[side].path; input.focus(); input.select();
+  };
+  const stop = () => {
+    if (!box.classList.contains('editing')) return;
+    box.classList.remove('editing'); input.hidden = true; $('.track', box).hidden = false; renderCrumbs(side);
+  };
+  $('.edit', box).onclick = e => { e.stopPropagation(); start(); };
+  box.addEventListener('click', e => { if (e.target === box || e.target.classList.contains('track')) start(); });
+  input.onkeydown = e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      let v = input.value.trim();
+      if (side === 'local') v = v.replace(/^~(?=\/|$)/, S.homes.local);
+      v = '/' + v.replace(/^\/+/, '').replace(/\/+$/, '');
+      stop(); go(side, v);
+    } else if (e.key === 'Escape') stop();
+  };
+  input.onblur = stop;
+}
+function setupSort(side) {
+  document.querySelectorAll(`#${side}Pane .lhead button[data-k]`).forEach(b => b.onclick = () => {
+    const s = S[side].sort;
+    if (s.key === b.dataset.k) s.dir *= -1; else { s.key = b.dataset.k; s.dir = b.dataset.k === 'name' ? 1 : -1; }
+    side === 'local' ? renderLocal() : renderRemote();
+  });
+}
+function paintSort(side) {
+  const s = S[side].sort;
+  document.querySelectorAll(`#${side}Pane .lhead button[data-k]`).forEach(b => {
+    const on = b.dataset.k === s.key;
+    b.classList.toggle('sorted', on);
+    $('.arr', b).textContent = on && s.dir < 0 ? '▼' : '▲';
+  });
+}
+
+// ---------- local pane ----------
+async function loadLocal(p, o = {}) {
+  const t = o.quiet ? null : setTimeout(() => skeleton('local'), 150);
+  try {
+    const items = await api(`/api/local?path=${enc(p)}${S.allFiles ? '&all=1' : ''}`);
+    if (p !== S.local.path) {
+      S.sel.clear(); S.anchor = -1; S.local.filter = ''; $('#localFilter').value = '';
+      savePrefs({ localPath: p });
+    }
+    S.local.path = p; S.local.items = items;
+  } catch (e) {
+    clearTimeout(t);
+    if (o.fallback && p !== S.homes.local) return loadLocal(S.homes.local);
+    toast(e.message);
+  }
+  clearTimeout(t);
+  renderLocal();
+}
+function renderLocal() {
+  renderCrumbs('local'); paintSort('local');
+  const items = S.local.view = visible('local');
+  $('#localCount').textContent = countLabel('local');
+  const ul = $('#localList');
+  if (!items.length) {
+    ul.innerHTML = S.local.filter ? emptyState('search', 'No matches', `Nothing here matches “${esc(S.local.filter)}”.`)
+      : S.allFiles ? emptyState('folder', 'Empty folder', 'There’s nothing in this folder.')
+      : emptyState('folder', 'No books here', 'Open a folder, or turn off <b>Books only</b> to see every file.');
+  } else ul.replaceChildren(...items.map(localRow));
+  syncSel();
+}
+function localRow(it, i) {
+  const p = join(S.local.path, it.name);
+  if (it.isDir) {
+    const li = h(`<li class="row dir" title="${esc(it.name)}"><span></span><span class="ic fold">${I.folder}</span>
+      <span class="nm">${esc(it.name)}</span><span class="sz"></span><span class="dt">${fmtDate(it.mtime)}</span></li>`);
+    li.onclick = () => loadLocal(p);
+    return li;
+  }
+  const li = h(`<li class="row file" draggable="true" title="${esc(it.name)}"><span class="ck">${I.check}</span>
+    <span class="ic">${extBadge(it.name)}</span><span class="nm">${esc(it.name)}</span>
+    <span class="sz">${fmtSize(it.size)}</span><span class="dt">${fmtDate(it.mtime)}</span></li>`);
+  li.dataset.p = p;
+  li.onclick = e => toggleSel(i, e.shiftKey);
+  li.ondragstart = e => {
+    if (!S.sel.has(p)) { S.sel.clear(); S.sel.set(p, it.size); syncSel(); }
+    e.dataTransfer.setData('application/x-kindle-sync', JSON.stringify([...S.sel]));
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+  return li;
+}
+function toggleSel(i, range) {
+  const v = S.local.view, it = v[i], p = join(S.local.path, it.name);
+  if (range && S.anchor >= 0) {
+    for (let k = Math.min(S.anchor, i); k <= Math.max(S.anchor, i); k++)
+      if (!v[k].isDir) S.sel.set(join(S.local.path, v[k].name), v[k].size);
+  } else {
+    S.sel.has(p) ? S.sel.delete(p) : S.sel.set(p, it.size);
+    S.anchor = i;
+  }
+  syncSel();
+}
+function syncSel() {
+  document.querySelectorAll('#localList .row.file').forEach(li => li.classList.toggle('sel', S.sel.has(li.dataset.p)));
+  const files = S.local.view.filter(x => !x.isDir).map(x => join(S.local.path, x.name));
+  const n = files.filter(p => S.sel.has(p)).length;
+  const hc = $('#headCk');
+  hc.classList.toggle('on', n > 0 && n === files.length);
+  hc.classList.toggle('some', n > 0 && n < files.length);
+  hc.style.visibility = files.length ? '' : 'hidden';
+  updateSelbar();
+}
+function updateSelbar() {
+  const n = S.sel.size;
+  $('#selbar').classList.toggle('show', n > 0);
+  if (!n) return;
+  let total = 0; for (const v of S.sel.values()) total += v;
+  $('#selInfo').innerHTML = `<b>${n} ${n === 1 ? 'file' : 'files'}</b> · ${fmtSize(total)}`;
+  $('#sendDest').textContent = S.online && S.remote.path ? base(S.remote.path) : 'Kindle';
+  $('#sendBtn').disabled = !S.online;
+  $('#sendBtn').title = S.online ? `Send to ${S.remote.path}` : 'Connect your Kindle first';
+}
+$('#headCk').onclick = () => {
+  const files = S.local.view.filter(x => !x.isDir);
+  const all = files.every(x => S.sel.has(join(S.local.path, x.name)));
+  files.forEach(x => { const p = join(S.local.path, x.name); all ? S.sel.delete(p) : S.sel.set(p, x.size); });
+  syncSel();
+};
+$('#selClear').onclick = () => { S.sel.clear(); syncSel(); };
+$('#sendBtn').onclick = () => sendLocal([...S.sel]);
+function sendLocal(entries) {
+  if (!S.online) return toast('Connect your Kindle first');
+  const dir = S.remote.path;
+  for (const [p, size] of entries)
+    addJob(base(p), size, dir, async () => {
+      const r = await api('/api/push', { files: [p], dir });
+      if (r[0] && r[0].error) throw new Error(r[0].error);
+    }, true);
+  S.sel.clear(); syncSel();
+}
+
+// ---------- remote pane ----------
+async function loadRemote(p, o = {}) {
+  if (!S.online) return renderRemote();
+  const t = o.quiet ? null : setTimeout(() => skeleton('remote'), 150);
+  const btn = $('#refreshBtn'); btn.classList.add('spin');
+  try {
+    const items = await api('/api/remote?path=' + enc(p));
+    if (p !== S.remote.path) { S.remote.filter = ''; $('#remoteFilter').value = ''; savePrefs({ remotePath: p }); }
+    S.remote.path = p; S.remote.items = items;
+  } catch (e) {
+    clearTimeout(t); btn.classList.remove('spin');
+    if (o.fallback && p !== S.homes.remote) return loadRemote(S.homes.remote);
+    toast(e.message);
+  }
+  clearTimeout(t); setTimeout(() => btn.classList.remove('spin'), 300);
+  renderRemote();
+}
+function renderRemote() {
+  const pane = $('#remotePane'), ul = $('#remoteList');
+  pane.classList.toggle('offline-pane', !S.online);
+  if (!S.online) {
+    $('#remoteCount').textContent = '';
+    ul.innerHTML = S.connecting
+      ? `<li class="offline"><div class="em-ic">${I.kindle}</div><div class="connecting"><span class="spin">${I.refresh}</span>Connecting to ${esc(S.host)}…</div></li>`
+      : `<li class="offline"><div class="em-ic">${I.kindle}</div><h3>Kindle not connected</h3>
+        <p>Start KOReader’s SSH server, then connect using the IP address it shows.</p>
+        <ol><li><span>On the Kindle, open KOReader → <b>Tools</b> → <b>More tools</b> → <b>SSH server</b>.</span></li>
+        <li><span>Turn on <b>Login without password</b> and tap <b>Start SSH server</b>.</span></li>
+        <li><span>Enter the IP address shown there in the box at the top, then press <b>Connect</b>.</span></li></ol>
+        ${S.lastError && S.host ? `<div class="err">${esc(S.lastError)}</div>` : ''}</li>`;
+    updateSelbar();
+    return;
+  }
+  renderCrumbs('remote'); paintSort('remote');
+  const items = S.remote.view = visible('remote');
+  $('#remoteCount').textContent = countLabel('remote');
+  $('#dropDest').textContent = S.remote.path;
+  $('#ovDest').textContent = S.remote.path;
+  if (!items.length) {
+    ul.innerHTML = S.remote.filter ? emptyState('search', 'No matches', `Nothing here matches “${esc(S.remote.filter)}”.`)
+      : emptyState('upload', 'Empty folder', 'Drop books anywhere on this panel, or pick some on the left and press <b>Send</b>.');
+  } else ul.replaceChildren(...items.map(remoteRow));
+  updateSelbar();
+}
+function remoteRow(it) {
+  const p = join(S.remote.path, it.name);
+  const li = h(`<li class="row ${it.isDir ? 'dir' : 'file'}" title="${esc(it.name)}">
+    <span class="ic${it.isDir ? ' fold' : ''}">${it.isDir ? I.folder : extBadge(it.name)}</span>
+    <span class="nm">${esc(it.name)}</span><span class="sz">${it.isDir ? '' : fmtSize(it.size)}</span>
+    <span class="dt">${fmtDate(it.mtime)}</span><button class="rowbtn" title="Delete">${I.trash}</button></li>`);
+  if (it.isDir) li.onclick = () => loadRemote(p);
+  $('.rowbtn', li).onclick = async e => {
+    e.stopPropagation();
+    const ok = await dialog({
+      title: `Delete ${it.isDir ? 'folder' : 'file'}?`,
+      body: `<b>${esc(it.name)}</b> will be permanently removed from the Kindle${it.isDir ? ', along with everything inside it' : ''}.`,
+      ok: 'Delete', danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api('/api/remote?path=' + enc(p), undefined, 'DELETE');
+      toast(`Deleted ${it.name}`, 'ok');
+      loadRemote(S.remote.path, { quiet: true }); refreshStatus();
+    } catch (err) { toast(err.message); }
+  };
+  return li;
+}
+$('#mkdirBtn').onclick = async () => {
+  if (!S.online) return toast('Connect your Kindle first');
+  const name = await dialog({ title: 'New folder', body: `Create a folder inside <b>${esc(S.remote.path)}</b>`, input: { placeholder: 'Folder name' }, ok: 'Create' });
+  if (!name) return;
+  try {
+    await api('/api/remote/mkdir', { path: join(S.remote.path, name) });
+    loadRemote(S.remote.path, { quiet: true });
+  } catch (e) { toast(e.message); }
+};
+$('#refreshBtn').onclick = () => { if (S.online) loadRemote(S.remote.path, { quiet: true }); refreshStatus(); };
+
+// ---------- status / connection ----------
+async function refreshStatus() {
+  let s;
+  try { s = await api('/api/status'); } catch (e) { s = { ok: false, error: e.message }; }
+  const was = S.online;
+  applyStatus(s);
+  if (S.online && !was) loadRemote(S.remote.path || S.remote.want || S.homes.remote, { fallback: true });
+  else if (!S.online) renderRemote();
+  return s;
+}
+function applyStatus(s) {
+  S.online = !!s.ok; S.connecting = false; S.lastError = s.error || '';
+  if (s.host !== undefined) S.host = s.host;
+  const active = document.activeElement;
+  if (active !== $('#host') && active !== $('#port')) {
+    if (s.host !== undefined) $('#host').value = s.host;
+    if (s.port) $('#port').value = s.port;
+  }
+  $('#device').dataset.state = s.ok ? 'ok' : s.host ? 'bad' : 'idle';
+  $('#stLabel').textContent = s.ok ? 'Connected' : s.host ? 'Can’t reach Kindle' : 'Not connected';
+  $('#stSub').textContent = s.ok ? `${s.sftp ? 'SFTP' : 'Shell mode'} · ${s.user || 'root'}@${s.host}` : s.host ? 'Is the SSH server running?' : 'Enter your Kindle’s IP';
+  $('#stSub').title = s.error || '';
+  $('#connBtn').textContent = s.ok ? 'Reconnect' : 'Connect';
+
+  const sp = s.space;
+  const show = !!(s.ok && sp && sp.total);
+  $('#storage').hidden = !show;
+  if (show) {
+    const pct = sp.used / sp.total * 100;
+    $('#spFree').textContent = fmtSize(sp.free) + ' free';
+    $('#spMeter i').style.width = Math.max(pct, 1.5) + '%';
+    $('#spMeter').className = 'meter' + (pct > 95 ? ' crit' : pct > 85 ? ' warn' : '');
+    $('#spUsed').textContent = `${fmtSize(sp.used)} used (${pct < 10 ? pct.toFixed(1) : Math.round(pct)}%)`;
+    $('#spTotal').textContent = 'of ' + fmtSize(sp.total);
+    $('#storage').title = `Total ${sp.total.toLocaleString()} bytes\nUsed  ${sp.used.toLocaleString()} bytes\nFree  ${sp.free.toLocaleString()} bytes`;
+  }
+  updateSelbar();
+}
+$('#connForm').onsubmit = async e => {
+  e.preventDefault();
+  const host = $('#host').value.trim(), port = +$('#port').value || 2222;
+  if (!host) { $('#host').focus(); return toast('Enter the Kindle’s IP address'); }
+  if (host !== S.host) { S.remote.path = ''; S.remote.items = []; }
+  S.online = false; S.connecting = true; S.host = host;
+  $('#device').dataset.state = 'busy'; $('#stLabel').textContent = 'Connecting…'; $('#stSub').textContent = `${host}:${port}`;
+  renderRemote();
+  let s;
+  try { s = await api('/api/config', { host, port }); } catch (err) { s = { ok: false, host, error: err.message }; }
+  applyStatus(s);
+  if (S.online) { toast(`Connected to ${host}`, 'ok'); loadRemote(S.remote.path || S.remote.want || S.homes.remote, { fallback: true }); }
+  else renderRemote();
+};
+
+// ---------- transfers ----------
+let jobs = [], busy = false, hideTimer;
+function addJob(name, size, dir, run, indeterminate = false) {
+  const job = { name, size, dir, run, indeterminate, state: 'queued', loaded: 0 };
+  job.el = h(`<div class="job">${extBadge(name)}<div class="jb"><div class="jn" title="${esc(name)}">${esc(name)}</div>
+    <div class="jm"><span class="js"></span><span class="jd" title="${esc(dir)}">→ ${esc(base(dir))}</span></div>
+    <div class="meter"><i></i></div></div><span class="jst"></span></div>`);
+  jobs.push(job);
+  $('#trayList').append(job.el);
+  clearTimeout(hideTimer);
+  $('#tray').hidden = false;
+  paintJob(job); paintTray(); pump();
+}
+function paintJob(j) {
+  j.el.dataset.state = j.state;
+  j.el.classList.toggle('indet', j.state === 'active' && (j.indeterminate || j.loaded >= j.size));
+  const pct = j.size ? Math.min(100, j.loaded / j.size * 100) : 0;
+  $('.meter i', j.el).style.width = (j.state === 'done' ? 100 : j.state === 'active' ? pct : 0) + '%';
+  $('.js', j.el).textContent =
+    j.state === 'queued' ? `Waiting · ${fmtSize(j.size)}` :
+    j.state === 'done' ? `Sent · ${fmtSize(j.size)}` :
+    j.state === 'error' ? j.error :
+    j.indeterminate ? `Sending ${fmtSize(j.size)}…` :
+    j.loaded >= j.size ? 'Finishing…' : `${Math.round(pct)}% · ${fmtSize(j.loaded)} of ${fmtSize(j.size)}`;
+  $('.jst', j.el).innerHTML = j.state === 'done' ? I.check : j.state === 'error' ? I.alert : '';
+}
+function paintTray() {
+  const done = jobs.filter(j => j.state === 'done').length, err = jobs.filter(j => j.state === 'error').length;
+  const pending = jobs.length - done - err;
+  $('#trayTitle').textContent = pending ? 'Sending to Kindle' : err ? `${err} transfer${err === 1 ? '' : 's'} failed` : 'All done';
+  const bytes = jobs.filter(j => j.state === 'done').reduce((a, j) => a + j.size, 0);
+  $('#traySub').textContent = `${done} of ${jobs.length} sent · ${fmtSize(bytes)}`;
+  $('#trayIc').innerHTML = pending ? `<span class="spin">${I.refresh}</span>` : err ? I.alert : I.check;
+  $('#trayIc').style.color = pending ? 'var(--accent)' : err ? 'var(--danger)' : 'var(--ok)';
+}
+async function pump() {
+  if (busy) return;
+  const job = jobs.find(j => j.state === 'queued');
+  if (!job) return queueDone();
+  busy = true; job.state = 'active'; paintJob(job); paintTray();
+  try { await job.run(job); job.state = 'done'; }
+  catch (e) { job.state = 'error'; job.error = e.message; }
+  busy = false; paintJob(job); paintTray();
+  if (job.dir === S.remote.path) loadRemote(S.remote.path, { quiet: true });
+  pump();
+}
+function queueDone() {
+  refreshStatus();
+  if (jobs.some(j => j.state === 'error')) return;
+  hideTimer = setTimeout(() => {
+    if (jobs.every(j => j.state === 'done')) { jobs = []; $('#trayList').innerHTML = ''; $('#tray').hidden = true; }
+  }, 4000);
+}
+$('#trayClear').onclick = () => {
+  jobs = jobs.filter(j => { const keep = j.state === 'queued' || j.state === 'active'; if (!keep) j.el.remove(); return keep; });
+  if (!jobs.length) $('#tray').hidden = true; else paintTray();
+};
+$('#trayToggle').onclick = () => $('#tray').classList.toggle('collapsed');
+function uploadFiles(files) {
+  if (!S.online) return toast('Connect your Kindle first');
+  const dir = S.remote.path;
+  for (const f of files) addJob(f.name, f.size, dir, job => new Promise((res, rej) => {
+    const fd = new FormData(); fd.append('file', f, f.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload?dir=' + enc(dir));
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { job.loaded = e.loaded * f.size / e.total; paintJob(job); } };
+    xhr.onload = () => {
+      let r = null; try { r = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status !== 200) return rej(new Error((r && r.error) || xhr.statusText));
+      if (r && r[0] && r[0].error) return rej(new Error(r[0].error));
+      res();
+    };
+    xhr.onerror = () => rej(new Error('Network error'));
+    xhr.send(fd);
+  }));
+}
+$('#pickBtn').onclick = $('#dropstrip').onclick = () => S.online ? $('#picker').click() : toast('Connect your Kindle first');
+$('#picker').onchange = e => { uploadFiles([...e.target.files]); e.target.value = ''; };
+
+const pane = $('#remotePane'); let depth = 0;
+pane.addEventListener('dragenter', e => { if (!S.online) return; e.preventDefault(); depth++; pane.classList.add('dragging'); });
+pane.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; pane.classList.remove('dragging'); } });
+pane.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+pane.addEventListener('drop', e => {
+  e.preventDefault(); depth = 0; pane.classList.remove('dragging');
+  if (!S.online) return toast('Connect your Kindle first');
+  const internal = e.dataTransfer.getData('application/x-kindle-sync');
+  if (internal) return sendLocal(JSON.parse(internal));
+  uploadFiles([...e.dataTransfer.files]);
+});
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+
+// ---------- wiring ----------
+setupPath('local'); setupPath('remote'); setupSort('local'); setupSort('remote');
+$('#localUp').onclick = () => loadLocal(parent(S.local.path));
+$('#remoteUp').onclick = () => loadRemote(parent(S.remote.path));
+$('#localHome').onclick = () => loadLocal(S.homes.local);
+$('#remoteHome').onclick = () => loadRemote(S.homes.remote);
+$('#localFilter').oninput = e => { S.local.filter = e.target.value; renderLocal(); };
+$('#remoteFilter').oninput = e => { S.remote.filter = e.target.value; if (S.online) renderRemote(); };
+$('#booksOnly').onchange = e => { S.allFiles = !e.target.checked; savePrefs({ allFiles: S.allFiles }); loadLocal(S.local.path, { quiet: true }); };
+$('#showHidden').onchange = e => { S.showHidden = e.target.checked; savePrefs({ showHidden: S.showHidden }); renderRemote(); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.target.closest('input, dialog') && S.sel.size) { S.sel.clear(); syncSel(); }
+});
+
+// ---------- init ----------
+(async () => {
+  let p = {};
+  try { p = await api('/api/prefs'); } catch {}
+  S.homes.local = p.localHome || '/'; S.homes.remote = p.remoteHome || '/mnt/us/documents';
+  S.allFiles = !!p.allFiles; S.showHidden = !!p.showHidden;
+  $('#booksOnly').checked = !S.allFiles; $('#showHidden').checked = S.showHidden;
+  $('#remoteHome').title = S.homes.remote;
+  S.remote.want = p.remotePath || '';
+  S.host = p.host || '';
+  $('#host').value = S.host; $('#port').value = p.port || 2222;
+  S.connecting = !!S.host;
+  if (S.host) { $('#device').dataset.state = 'busy'; $('#stLabel').textContent = 'Connecting…'; $('#stSub').textContent = S.host; }
+  else { $('#stLabel').textContent = 'Not connected'; $('#stSub').textContent = 'Enter your Kindle’s IP'; }
+  renderRemote();
+  loadLocal(p.localPath || S.homes.local, { fallback: true });
+  if (S.host) await refreshStatus(); else { S.connecting = false; renderRemote(); }
+  setInterval(() => { if (S.host) refreshStatus(); }, 15000);
+})();
+</script>
+</body>
+</html>
