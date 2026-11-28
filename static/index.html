@@ -96,6 +96,11 @@ input { font: inherit; color: inherit; }
 #host { width: 112px; } #port { width: 38px; color: var(--muted); }
 .field .colon { color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
 .hostform .btn { height: 34px; }
+.modes { display: flex; height: 34px; padding: 3px; gap: 2px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--sunken); }
+.modes button { border: 0; background: none; padding: 0 10px; border-radius: 6px; font-size: 12.5px; font-weight: 550; color: var(--muted); }
+.modes button:hover { color: var(--ink); }
+.modes button[aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+.hostform[data-mode=usb] .field { display: none; }
 
 .storage { width: 250px; padding: 8px 16px; display: flex; flex-direction: column; justify-content: center; }
 .storage .row1 { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--muted); }
@@ -333,14 +338,18 @@ dialog .actions .btn { height: 36px; padding: 0 16px; }
 <header class="top">
   <div class="brand">
     <div class="brand-mark" data-i="logo"></div>
-    <div><h1>Kindle Sync</h1><p>Send books to KOReader over Wi-Fi</p></div>
+    <div><h1>Kindle Sync</h1><p>Send books to your Kindle over Wi-Fi or USB</p></div>
   </div>
   <div class="device card" id="device" data-state="idle">
     <div class="status">
       <span class="dot"></span>
       <div><div class="st-label" id="stLabel">Starting…</div><div class="st-sub" id="stSub">&nbsp;</div></div>
     </div>
-    <form class="hostform" id="connForm">
+    <form class="hostform" id="connForm" data-mode="ssh">
+      <div class="modes" role="group" aria-label="Connection type">
+        <button type="button" data-mode="ssh" aria-pressed="true" title="KOReader’s SSH server over Wi-Fi">Wi-Fi</button>
+        <button type="button" data-mode="usb" aria-pressed="false" title="Kindle plugged in by cable (MTP)">USB</button>
+      </div>
       <label class="field" title="Kindle IP address and SSH port">
         <input id="host" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
         <span class="colon">:</span><input id="port" inputmode="numeric" value="2222">
@@ -528,7 +537,7 @@ const S = {
   local: { path: '', items: [], view: [], filter: '', sort: { key: 'name', dir: 1 } },
   remote: { path: '', items: [], view: [], filter: '', sort: { key: 'name', dir: 1 }, want: '' },
   sel: new Map(), anchor: -1,
-  online: false, connecting: true, lastError: '', host: '',
+  online: false, connecting: true, lastError: '', host: '', mode: 'ssh',
   allFiles: false, showHidden: false,
 };
 
@@ -739,8 +748,15 @@ function renderRemote() {
   pane.classList.toggle('offline-pane', !S.online);
   if (!S.online) {
     $('#remoteCount').textContent = '';
+    const usb = S.mode === 'usb';
     ul.innerHTML = S.connecting
-      ? `<li class="offline"><div class="em-ic">${I.kindle}</div><div class="connecting"><span class="spin">${I.refresh}</span>Connecting to ${esc(S.host)}…</div></li>`
+      ? `<li class="offline"><div class="em-ic">${I.kindle}</div><div class="connecting"><span class="spin">${I.refresh}</span>${usb ? 'Looking for your Kindle over USB' : `Connecting to ${esc(S.host)}`}…</div></li>`
+      : usb ? `<li class="offline"><div class="em-ic">${I.kindle}</div><h3>No Kindle found over USB</h3>
+        <p>Plug the Kindle into this computer, then press <b>Connect</b>.</p>
+        <ol><li><span>Use a data cable; some cables only charge.</span></li>
+        <li><span>Wake and unlock the Kindle. If it asks what to do with the USB connection, allow file transfer.</span></li>
+        <li><span>Close other apps that might be using it, then press <b>Connect</b>.</span></li></ol>
+        ${S.lastError ? `<div class="err">${esc(S.lastError)}</div>` : ''}</li>`
       : `<li class="offline"><div class="em-ic">${I.kindle}</div><h3>Kindle not connected</h3>
         <p>Start KOReader’s SSH server, then connect using the IP address it shows.</p>
         <ol><li><span>On the Kindle, open KOReader → <b>Tools</b> → <b>More tools</b> → <b>SSH server</b>.</span></li>
@@ -813,9 +829,15 @@ function applyStatus(s) {
     if (s.host !== undefined) $('#host').value = s.host;
     if (s.port) $('#port').value = s.port;
   }
-  $('#device').dataset.state = s.ok ? 'ok' : s.host ? 'bad' : 'idle';
-  $('#stLabel').textContent = s.ok ? 'Connected' : s.host ? 'Can’t reach Kindle' : 'Not connected';
-  $('#stSub').textContent = s.ok ? `${s.sftp ? 'SFTP' : 'Shell mode'} · ${s.user || 'root'}@${s.host}` : s.host ? 'Is the SSH server running?' : 'Enter your Kindle’s IP';
+  if (S.mode === 'usb') {
+    $('#device').dataset.state = s.ok ? 'ok' : 'bad';
+    $('#stLabel').textContent = s.ok ? 'Connected' : 'No Kindle found';
+    $('#stSub').textContent = s.ok ? `USB · ${s.model || 'Kindle'}` : 'Plug it in and unlock it';
+  } else {
+    $('#device').dataset.state = s.ok ? 'ok' : s.host ? 'bad' : 'idle';
+    $('#stLabel').textContent = s.ok ? 'Connected' : s.host ? 'Can’t reach Kindle' : 'Not connected';
+    $('#stSub').textContent = s.ok ? `${s.sftp ? 'SFTP' : 'Shell mode'} · ${s.user || 'root'}@${s.host}` : s.host ? 'Is the SSH server running?' : 'Enter your Kindle’s IP';
+  }
   $('#stSub').title = s.error || '';
   $('#connBtn').textContent = s.ok ? 'Reconnect' : 'Connect';
 
@@ -833,20 +855,49 @@ function applyStatus(s) {
   }
   updateSelbar();
 }
-$('#connForm').onsubmit = async e => {
-  e.preventDefault();
+function showMode() {
+  $('#connForm').dataset.mode = S.mode;
+  document.querySelectorAll('.modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+}
+// Each mode has its own Kindle paths, so reload the home and last folder after switching.
+async function loadModePrefs() {
+  try {
+    const p = await api('/api/prefs');
+    S.homes.remote = p.remoteHome || S.homes.remote; S.remote.want = p.remotePath || '';
+    $('#remoteHome').title = S.homes.remote;
+  } catch {}
+}
+async function connect() {
+  const usb = S.mode === 'usb';
   const host = $('#host').value.trim(), port = +$('#port').value || 2222;
-  if (!host) { $('#host').focus(); return toast('Enter the Kindle’s IP address'); }
-  if (host !== S.host) { S.remote.path = ''; S.remote.items = []; }
-  S.online = false; S.connecting = true; S.host = host;
-  $('#device').dataset.state = 'busy'; $('#stLabel').textContent = 'Connecting…'; $('#stSub').textContent = `${host}:${port}`;
+  if (!usb && !host) { $('#host').focus(); return toast('Enter the Kindle’s IP address'); }
+  if (!usb && host !== S.host) { S.remote.path = ''; S.remote.items = []; }
+  S.online = false; S.connecting = true;
+  if (!usb) S.host = host;
+  $('#device').dataset.state = 'busy'; $('#stLabel').textContent = 'Connecting…'; $('#stSub').textContent = usb ? 'USB' : `${host}:${port}`;
   renderRemote();
   let s;
-  try { s = await api('/api/config', { host, port }); } catch (err) { s = { ok: false, host, error: err.message }; }
+  try { s = await api('/api/config', usb ? { mode: 'usb' } : { mode: 'ssh', host, port }); }
+  catch (err) { s = { ok: false, host, error: err.message }; }
+  await loadModePrefs();
   applyStatus(s);
-  if (S.online) { toast(`Connected to ${host}`, 'ok'); loadRemote(S.remote.path || S.remote.want || S.homes.remote, { fallback: true }); }
+  if (S.online) { toast(usb ? 'Connected over USB' : `Connected to ${host}`, 'ok'); loadRemote(S.remote.path || S.remote.want || S.homes.remote, { fallback: true }); }
   else renderRemote();
-};
+}
+$('#connForm').onsubmit = e => { e.preventDefault(); connect(); };
+document.querySelectorAll('.modes button').forEach(b => b.onclick = async () => {
+  if (b.dataset.mode === S.mode) return;
+  S.mode = b.dataset.mode; showMode();
+  S.remote.path = ''; S.remote.items = [];
+  if (S.mode === 'usb' || $('#host').value.trim()) connect();
+  else {
+    // Wi-Fi with no IP yet: release the USB device and wait for an address.
+    await api('/api/config', { mode: 'ssh', host: '', port: +$('#port').value || 2222 }).catch(() => {});
+    await loadModePrefs();
+    S.online = false; S.connecting = false; S.lastError = ''; S.host = '';
+    applyStatus({ ok: false, host: '' }); renderRemote(); $('#host').focus();
+  }
+});
 
 // ---------- transfers ----------
 let jobs = [], busy = false, hideTimer;
@@ -964,15 +1015,16 @@ document.addEventListener('keydown', e => {
   $('#booksOnly').checked = !S.allFiles; $('#showHidden').checked = S.showHidden;
   $('#remoteHome').title = S.homes.remote;
   S.remote.want = p.remotePath || '';
-  S.host = p.host || '';
+  S.host = p.host || ''; S.mode = p.mode === 'usb' ? 'usb' : 'ssh'; showMode();
   $('#host').value = S.host; $('#port').value = p.port || 2222;
-  S.connecting = !!S.host;
-  if (S.host) { $('#device').dataset.state = 'busy'; $('#stLabel').textContent = 'Connecting…'; $('#stSub').textContent = S.host; }
+  const auto = S.mode === 'usb' || !!S.host;
+  S.connecting = auto;
+  if (auto) { $('#device').dataset.state = 'busy'; $('#stLabel').textContent = 'Connecting…'; $('#stSub').textContent = S.mode === 'usb' ? 'USB' : S.host; }
   else { $('#stLabel').textContent = 'Not connected'; $('#stSub').textContent = 'Enter your Kindle’s IP'; }
   renderRemote();
   loadLocal(p.localPath || S.homes.local, { fallback: true });
-  if (S.host) await refreshStatus(); else { S.connecting = false; renderRemote(); }
-  setInterval(() => { if (S.host) refreshStatus(); }, 15000);
+  if (auto) await refreshStatus(); else { S.connecting = false; renderRemote(); }
+  setInterval(() => { if (S.mode === 'usb' || S.host) refreshStatus(); }, 15000);
 })();
 </script>
 </body>

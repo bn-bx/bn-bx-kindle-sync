@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"path"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,9 +17,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Kindle manages a lazily-opened, self-healing SSH (+SFTP when available)
+// SSHDevice manages a lazily-opened, self-healing SSH (+SFTP when available)
 // connection to KOReader's dropbear server.
-type Kindle struct {
+type SSHDevice struct {
 	mu     sync.Mutex
 	host   string
 	port   int
@@ -30,38 +29,31 @@ type Kindle struct {
 	sftp   *sftp.Client // nil when the device has no sftp-server
 }
 
-type Entry struct {
-	Name  string `json:"name"`
-	Size  int64  `json:"size"`
-	IsDir bool   `json:"isDir"`
-	MTime int64  `json:"mtime"`
+func NewSSHDevice(host string, port int, user, root string) *SSHDevice {
+	return &SSHDevice{host: host, port: port, user: user, root: path.Clean(root)}
 }
 
-type Space struct {
-	Total int64 `json:"total"`
-	Used  int64 `json:"used"`
-	Free  int64 `json:"free"`
-}
-
-func NewKindle(host string, port int, user, root string) *Kindle {
-	return &Kindle{host: host, port: port, user: user, root: path.Clean(root)}
-}
-
-func (k *Kindle) Target() (string, int) {
+func (k *SSHDevice) Target() (string, int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.host, k.port
 }
 
 // SetTarget changes host/port and drops any existing connection.
-func (k *Kindle) SetTarget(host string, port int) {
+func (k *SSHDevice) SetTarget(host string, port int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.host, k.port = host, port
 	k.closeLocked()
 }
 
-func (k *Kindle) closeLocked() {
+func (k *SSHDevice) Close() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.closeLocked()
+}
+
+func (k *SSHDevice) closeLocked() {
 	if k.sftp != nil {
 		k.sftp.Close()
 	}
@@ -73,7 +65,7 @@ func (k *Kindle) closeLocked() {
 
 // conn returns a live connection, reconnecting if the old one has died
 // (the Kindle's Wi-Fi drops whenever it sleeps).
-func (k *Kindle) conn() (*ssh.Client, *sftp.Client, error) {
+func (k *SSHDevice) conn() (*ssh.Client, *sftp.Client, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.client != nil {
@@ -109,12 +101,19 @@ func (k *Kindle) conn() (*ssh.Client, *sftp.Client, error) {
 }
 
 // Resolve normalises any remote path to a clean absolute one.
-func (k *Kindle) Resolve(p string) string {
+func (k *SSHDevice) Resolve(p string) string {
 	return path.Clean("/" + p)
 }
 
-// Home is the folder the UI starts in.
-func (k *Kindle) Home() string { return k.root }
+func (k *SSHDevice) Kind() string { return "ssh" }
+
+func (k *SSHDevice) Home() string { return k.root }
+
+// Details reports whether the device offered SFTP or we fell back to shell commands.
+func (k *SSHDevice) Details() map[string]any {
+	_, sf, _ := k.conn()
+	return map[string]any{"sftp": sf != nil}
+}
 
 // protected folders can be browsed into but never deleted themselves.
 var protected = map[string]bool{
@@ -141,7 +140,7 @@ func run(c *ssh.Client, cmd string, stdin io.Reader) (string, error) {
 	return out.String(), nil
 }
 
-func (k *Kindle) List(rel string) ([]Entry, error) {
+func (k *SSHDevice) List(rel string) ([]Entry, error) {
 	c, s, err := k.conn()
 	if err != nil {
 		return nil, err
@@ -174,16 +173,11 @@ func (k *Kindle) List(rel string) ([]Entry, error) {
 			entries = append(entries, Entry{p[3], size, p[0] == "d", mt})
 		}
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
+	sortEntries(entries)
 	return entries, nil
 }
 
-func (k *Kindle) Mkdir(rel string) error {
+func (k *SSHDevice) Mkdir(rel string) error {
 	c, s, err := k.conn()
 	if err != nil {
 		return err
@@ -196,7 +190,7 @@ func (k *Kindle) Mkdir(rel string) error {
 	return err
 }
 
-func (k *Kindle) Delete(rel string) error {
+func (k *SSHDevice) Delete(rel string) error {
 	p := k.Resolve(rel)
 	if p == k.root || protected[p] || path.Dir(p) == "/" || p == "/" {
 		return fmt.Errorf("refusing to delete %s", p)
@@ -212,11 +206,10 @@ func (k *Kindle) Delete(rel string) error {
 	return err
 }
 
-// Upload streams r into dirRel/name on the Kindle. A partial file is removed on failure.
-func (k *Kindle) Upload(dirRel, name string, r io.Reader) (int64, error) {
-	name = path.Base(strings.ReplaceAll(name, "\\", "/"))
-	if name == "." || name == "/" || name == ".." {
-		return 0, fmt.Errorf("bad file name %q", name)
+func (k *SSHDevice) Upload(dirRel, name string, r io.Reader) (int64, error) {
+	name, err := cleanFileName(name)
+	if err != nil {
+		return 0, err
 	}
 	c, s, err := k.conn()
 	if err != nil {
@@ -246,7 +239,7 @@ func (k *Kindle) Upload(dirRel, name string, r io.Reader) (int64, error) {
 
 // Space reports exact byte counts for the filesystem holding the documents
 // folder. Preference order: SFTP statvfs, `stat -f` (exact blocks), `df -k`.
-func (k *Kindle) Space() (Space, error) {
+func (k *SSHDevice) Space() (Space, error) {
 	c, s, err := k.conn()
 	if err != nil {
 		return Space{}, err
@@ -286,15 +279,4 @@ func (k *Kindle) Space() (Space, error) {
 	used, _ := strconv.ParseInt(f[n-4], 10, 64)
 	free, _ := strconv.ParseInt(f[n-3], 10, 64)
 	return Space{total * 1024, used * 1024, free * 1024}, nil
-}
-
-type countReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	return n, err
 }

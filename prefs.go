@@ -9,10 +9,12 @@ import (
 
 // Prefs are remembered between runs in ~/.config/kindle-sync/config.json.
 type Prefs struct {
+	Mode       string `json:"mode"` // "ssh" (default) or "usb"
 	Host       string `json:"host"`
 	Port       int    `json:"port"`
 	LocalPath  string `json:"localPath"`
-	RemotePath string `json:"remotePath"`
+	RemotePath string `json:"remotePath"`    // last Kindle folder over SSH
+	USBPath    string `json:"usbRemotePath"` // last Kindle folder over USB
 	AllFiles   bool   `json:"allFiles"`
 	ShowHidden bool   `json:"showHidden"`
 }

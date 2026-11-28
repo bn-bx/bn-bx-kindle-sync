@@ -4,14 +4,15 @@ import (
 	"embed"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 //go:embed static
@@ -24,7 +25,10 @@ var ebookExt = map[string]bool{
 }
 
 type server struct {
-	k         *Kindle
+	mu        sync.RWMutex
+	ssh       *SSHDevice // network transport; holds the host/port the UI configures
+	usb       *USBDevice // cable transport (MTP)
+	dev       Device     // the active transport, ssh or usb; guarded by mu
 	localRoot string
 	user      string
 	prefs     *PrefStore
@@ -53,7 +57,11 @@ func main() {
 		*port = 2222
 	}
 
-	s := &server{k: NewKindle(*host, *port, *user, *root), localRoot: filepath.Clean(*local), user: *user, prefs: prefs}
+	sshDev, usbDev := NewSSHDevice(*host, *port, *user, *root), NewUSBDevice()
+	s := &server{ssh: sshDev, usb: usbDev, dev: sshDev, localRoot: filepath.Clean(*local), user: *user, prefs: prefs}
+	if p.Mode == "usb" {
+		s.dev = usbDev
+	}
 	sub, _ := fs.Sub(staticFS, "static")
 
 	mux := http.NewServeMux()
@@ -69,7 +77,7 @@ func main() {
 	mux.HandleFunc("GET /api/local", s.localList)
 	mux.HandleFunc("POST /api/push", s.push)
 
-	log.Printf("kindle-sync on http://%s  (kindle=%q:%d, local=%s)", *listen, *host, *port, s.localRoot)
+	log.Printf("kindle-sync on http://%s  (mode=%s, kindle=%q:%d, local=%s)", *listen, s.dev.Kind(), *host, *port, s.localRoot)
 	log.Fatal(http.ListenAndServe(*listen, mux))
 }
 
@@ -83,21 +91,34 @@ func fail(w http.ResponseWriter, code int, err error) {
 	writeJSON(w, code, map[string]string{"error": err.Error()})
 }
 
+// device returns the active transport.
+func (s *server) device() Device {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.dev
+}
+
 func (s *server) status(w http.ResponseWriter, r *http.Request) {
-	host, port := s.k.Target()
-	resp := map[string]any{"host": host, "port": port, "user": s.user}
-	if sp, err := s.k.Space(); err != nil {
+	dev := s.device()
+	host, port := s.ssh.Target()
+	resp := map[string]any{"host": host, "port": port, "user": s.user, "mode": dev.Kind()}
+	if sp, err := dev.Space(); err != nil {
 		resp["ok"], resp["error"] = false, err.Error()
 	} else {
 		resp["ok"], resp["space"] = true, sp
-		_, sf, _ := s.k.conn()
-		resp["sftp"] = sf != nil
+		for k, v := range dev.Details() {
+			resp[k] = v
+		}
 	}
 	writeJSON(w, 200, resp)
 }
 
+// config switches transport. In SSH mode it also sets the host/port; switching
+// to USB releases the network connection and vice versa, so the cable is free
+// for other apps whenever USB mode is off.
 func (s *server) config(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Mode string `json:"mode"`
 		Host string `json:"host"`
 		Port int    `json:"port"`
 	}
@@ -105,25 +126,53 @@ func (s *server) config(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	if req.Port == 0 {
-		req.Port = 2222
+	switch req.Mode {
+	case "", "ssh":
+		req.Mode = "ssh"
+		if req.Port == 0 {
+			req.Port = 2222
+		}
+		req.Host = strings.TrimSpace(req.Host)
+		s.ssh.SetTarget(req.Host, req.Port)
+		s.usb.Close()
+		s.mu.Lock()
+		s.dev = s.ssh
+		s.mu.Unlock()
+	case "usb":
+		s.ssh.Close()
+		s.usb.Close() // force a fresh connection, like Reconnect does for SSH
+		s.mu.Lock()
+		s.dev = s.usb
+		s.mu.Unlock()
+	default:
+		fail(w, 400, fmt.Errorf("unknown mode %q", req.Mode))
+		return
 	}
-	req.Host = strings.TrimSpace(req.Host)
-	s.k.SetTarget(req.Host, req.Port)
-	if err := s.prefs.Update(func(p *Prefs) { p.Host, p.Port = req.Host, req.Port }); err != nil {
+	err := s.prefs.Update(func(p *Prefs) {
+		p.Mode = req.Mode
+		if req.Mode == "ssh" {
+			p.Host, p.Port = req.Host, req.Port
+		}
+	})
+	if err != nil {
 		log.Printf("save prefs: %v", err)
 	}
 	s.status(w, r)
 }
 
-// getPrefs answers instantly (no SSH) so the UI can render before the Kindle responds.
+// getPrefs answers instantly (no device I/O) so the UI can render before the Kindle responds.
 func (s *server) getPrefs(w http.ResponseWriter, r *http.Request) {
-	host, port := s.k.Target()
+	dev := s.device()
+	host, port := s.ssh.Target()
 	p := s.prefs.Get()
+	remotePath := p.RemotePath
+	if dev.Kind() == "usb" {
+		remotePath = p.USBPath
+	}
 	writeJSON(w, 200, map[string]any{
-		"host": host, "port": port, "localPath": p.LocalPath, "remotePath": p.RemotePath,
+		"mode": dev.Kind(), "host": host, "port": port, "localPath": p.LocalPath, "remotePath": remotePath,
 		"allFiles": p.AllFiles, "showHidden": p.ShowHidden,
-		"localHome": s.localRoot, "remoteHome": s.k.Home(),
+		"localHome": s.localRoot, "remoteHome": dev.Home(),
 	})
 }
 
@@ -138,11 +187,14 @@ func (s *server) setPrefs(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
+	usb := s.device().Kind() == "usb"
 	err := s.prefs.Update(func(p *Prefs) {
 		if patch.LocalPath != nil {
 			p.LocalPath = *patch.LocalPath
 		}
-		if patch.RemotePath != nil {
+		if patch.RemotePath != nil && usb {
+			p.USBPath = *patch.RemotePath
+		} else if patch.RemotePath != nil {
 			p.RemotePath = *patch.RemotePath
 		}
 		if patch.AllFiles != nil {
@@ -160,7 +212,7 @@ func (s *server) setPrefs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) remoteList(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.k.List(r.URL.Query().Get("path"))
+	entries, err := s.device().List(r.URL.Query().Get("path"))
 	if err != nil {
 		fail(w, 502, err)
 		return
@@ -172,7 +224,7 @@ func (s *server) remoteList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) remoteDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.k.Delete(r.URL.Query().Get("path")); err != nil {
+	if err := s.device().Delete(r.URL.Query().Get("path")); err != nil {
 		fail(w, 502, err)
 		return
 	}
@@ -187,14 +239,14 @@ func (s *server) remoteMkdir(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	if err := s.k.Mkdir(req.Path); err != nil {
+	if err := s.device().Mkdir(req.Path); err != nil {
 		fail(w, 502, err)
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-// upload streams multipart files straight to the Kindle without buffering to disk.
+// upload streams multipart files straight to the device without buffering to disk.
 func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 	dir := r.URL.Query().Get("dir")
 	mr, err := r.MultipartReader()
@@ -216,7 +268,7 @@ func (s *server) upload(w http.ResponseWriter, r *http.Request) {
 		if part.FileName() == "" {
 			continue
 		}
-		n, err := s.k.Upload(dir, part.FileName(), part)
+		n, err := s.device().Upload(dir, part.FileName(), part)
 		res := result{Name: part.FileName(), Bytes: n}
 		if err != nil {
 			res.Error = err.Error()
@@ -252,12 +304,7 @@ func (s *server) localList(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, Entry{de.Name(), fi.Size(), fi.IsDir(), fi.ModTime().Unix()})
 		}
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
+	sortEntries(entries)
 	writeJSON(w, 200, entries)
 }
 
@@ -276,7 +323,7 @@ func (s *server) push(w http.ResponseWriter, r *http.Request) {
 		f, err := os.Open(s.localPath(rel))
 		if err == nil {
 			var n int64
-			n, err = s.k.Upload(req.Dir, filepath.Base(rel), f)
+			n, err = s.device().Upload(req.Dir, filepath.Base(rel), f)
 			f.Close()
 			res["bytes"] = strconv.FormatInt(n, 10)
 		}
